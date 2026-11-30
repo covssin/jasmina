@@ -110,7 +110,7 @@ def _push_audit_to_wp(token: str, address: str, report: Dict[str, Any]) -> None:
         headers={
             "Content-Type": "application/json; charset=utf-8",
             "X-Jasmina-Key": WP_API_KEY,
-            "User-Agent": "Jasmina-SMTP-Daemon/1.1",
+            "User-Agent": "Jasmina-SMTP-Daemon/1.2",
         },
         method="POST",
     )
@@ -136,6 +136,15 @@ def _push_audit_to_wp(token: str, address: str, report: Dict[str, Any]) -> None:
 
 
 class JasminaSMTPHandler:
+    async def handle_PROXY(
+        self,
+        server: SMTP,
+        session: Session,
+        envelope: Envelope,
+        proxy_data: Any,
+    ) -> bool:
+        return True
+
     async def handle_RCPT(
         self,
         server: SMTP,
@@ -248,17 +257,7 @@ async def main() -> None:
     finally:
         controller.stop()
         logger.info("SMTP daemon stopped")
-class JasminaSMTPHandler:
-    async def handle_PROXY(
-        self,
-        server: SMTP,
-        session: Session,
-        envelope: Envelope,
-        proxy_data: Any,
-    ) -> bool:
-        return True
 
-    async def handle_RCPT(
 
 if __name__ == "__main__":
     asyncio.run(main())
