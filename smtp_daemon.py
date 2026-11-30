@@ -248,7 +248,17 @@ async def main() -> None:
     finally:
         controller.stop()
         logger.info("SMTP daemon stopped")
+class JasminaSMTPHandler:
+    async def handle_PROXY(
+        self,
+        server: SMTP,
+        session: Session,
+        envelope: Envelope,
+        proxy_data: Any,
+    ) -> bool:
+        return True
 
+    async def handle_RCPT(
 
 if __name__ == "__main__":
     asyncio.run(main())
