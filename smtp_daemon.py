@@ -24,12 +24,20 @@ logger = logging.getLogger("jasmina-smtp")
 
 SMTP_HOST = os.getenv("JASMINA_SMTP_HOST", "127.0.0.1")
 SMTP_PORT = int(os.getenv("JASMINA_SMTP_PORT", "2525"))
+SMTP_HOSTNAME = os.getenv("JASMINA_SMTP_HOSTNAME", "mx-jasmina.kmucha.pl")
 AUDIT_DOMAIN = os.getenv("JASMINA_DOMAIN", "jasmina.kmucha.pl").lower()
 AUDIT_DIR = Path(os.getenv("JASMINA_DATA_DIR", "/tmp/jasmina_audits"))
 AUDIT_DIR.mkdir(parents=True, exist_ok=True)
 
-TLS_CERT_PATH = os.getenv("JASMINA_TLS_CERT", "/opt/jasmina/certs/fullchain.pem")
-TLS_KEY_PATH = os.getenv("JASMINA_TLS_KEY", "/opt/jasmina/certs/privkey.pem")
+TLS_CERT_PATH = os.getenv(
+    "JASMINA_TLS_CERT",
+    "/etc/letsencrypt/live/mx-jasmina.kmucha.pl/fullchain.pem",
+)
+TLS_KEY_PATH = os.getenv(
+    "JASMINA_TLS_KEY",
+    "/etc/letsencrypt/live/mx-jasmina.kmucha.pl/privkey.pem",
+)
+USE_PROXY_PROTOCOL = os.getenv("JASMINA_PROXY_PROTOCOL", "1") == "1"
 
 WP_WEBHOOK_URL = os.getenv(
     "JASMINA_WP_URL", "https://s1.kmucha.pl/wp-json/jasmina/v1/audits"
@@ -46,6 +54,7 @@ def _build_ssl_context() -> Optional[ssl.SSLContext]:
     key_file = Path(TLS_KEY_PATH)
     if cert_file.exists() and key_file.exists():
         ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(certfile=str(cert_file), keyfile=str(key_file))
         logger.info("STARTTLS enabled using %s", cert_file)
         return ctx
@@ -87,6 +96,7 @@ def _push_audit_to_wp(token: str, address: str, report: Dict[str, Any]) -> None:
 
     payload = json.dumps(
         {
+            "api_key": WP_API_KEY,
             "token": token,
             "address": address.strip().strip("<>").lower(),
             "report": report,
@@ -187,7 +197,6 @@ class JasminaSMTPHandler:
                         token,
                         report.get("score"),
                     )
-                    # Asynchroniczna archiwizacja w bazie WordPress na s1.kmucha.pl
                     await asyncio.to_thread(_push_audit_to_wp, token, rcpt, report)
             except Exception as exc:
                 logger.exception(
@@ -209,15 +218,27 @@ async def main() -> None:
     else:
         logger.warning("JASMINA_WP_KEY is empty — WordPress archive sync disabled")
 
-    controller = Controller(
-        handler,
-        hostname=SMTP_HOST,
-        port=SMTP_PORT,
-        tls_context=ssl_context,
-        require_starttls=False,
-    )
+    controller_kwargs: Dict[str, Any] = {
+        "hostname": SMTP_HOST,
+        "port": SMTP_PORT,
+        "server_hostname": SMTP_HOSTNAME,
+        "tls_context": ssl_context,
+        "require_starttls": False,
+    }
+    if USE_PROXY_PROTOCOL:
+        controller_kwargs["proxy_protocol_timeout"] = 5
+
+    controller = Controller(handler, **controller_kwargs)
     controller.start()
-    logger.info("Listening on %s:%s for @%s", SMTP_HOST, SMTP_PORT, AUDIT_DOMAIN)
+    logger.info(
+        "Listening on %s:%s for @%s (hostname=%s, STARTTLS=%s, PROXY_v2=%s)",
+        SMTP_HOST,
+        SMTP_PORT,
+        AUDIT_DOMAIN,
+        SMTP_HOSTNAME,
+        bool(ssl_context),
+        USE_PROXY_PROTOCOL,
+    )
 
     try:
         while True:
